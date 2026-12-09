@@ -9,6 +9,16 @@ import {formatMinutes, Item as HourItem} from "../Hours/shared";
 
 export type OverviewStatus = "Not started" | "In progress" | "Completed"
 
+/** One hours requirement of a pathway for one student, ready to draw as a bar. */
+export type OverviewHoursRow = {
+    categoryId: string
+    name: string
+    // The category's hours target, in whole minutes.
+    requiredMinutes: number
+    approvedMinutes: number
+    pendingMinutes: number
+}
+
 /**
  * OverviewPathway. The raw ingredients of one pathway for one student; the status and the progress rows
  * are derived here, so every screen that shows them can use the same rules.
@@ -28,6 +38,13 @@ export type OverviewPathway = {
     categoryNames: Record<string, string>
     // categoryId -> parent categoryId; a category with no parent is the pathway's total.
     categoryParents: Record<string, string | null | undefined>
+    // Hours targets (ENG-2282): {categoryId: approved minutes the category asks for}, from the categories that
+    // have a target. Absent or empty when the pathway has none.
+    categoryRequiredMinutes?: Record<string, unknown>
+    // The category ids whose hours target must be met to complete the pathway (the pathway's own list). Only these
+    // are shown on the Overview: a category with a target that is not listed is left off this summary (hours logged
+    // against it still appear on the Hours tab). Values arrive untyped from the API.
+    requiredHoursCategories?: unknown
 }
 
 export type OverviewCategory = {
@@ -67,6 +84,50 @@ export const pathwayCategories = (p: OverviewPathway): OverviewCategory[] => {
     })
 
     return rows.sort((a, b) => (a.isTotal === b.isTotal ? a.name.localeCompare(b.name) : a.isTotal ? -1 : 1))
+}
+
+/** The ids in a pathway's required-hours list, ignoring anything that is not a non-empty string. */
+const requiredIds = (value: unknown): Set<string> =>
+    new Set(Array.isArray(value) ? value.filter((id): id is string => typeof id === "string" && id !== "") : [])
+
+/**
+ * The pathway's REQUIRED hours for this student, by name: the categories the pathway lists as required that have a
+ * target. A category with a target that the pathway does not list is deliberately left off the Overview, which is a
+ * high-level summary of progress toward completing the pathway. Approved hours are the student's entries that an
+ * educator has approved ("verified"), and pending hours are those still waiting; both are matched to a requirement
+ * by the category the student logged them against. Entries linked to no required category, and withdrawn or
+ * not-approved entries, are not counted. A target that is not a usable positive number is skipped, and so is a
+ * listed category that has no target (there is no amount to measure). A required list that is missing or
+ * malformed shows nothing.
+ *
+ * Display only: nothing here changes a pathway's status or points. Returns nothing until the student's hours
+ * have loaded, so a bar never flashes as empty before the real numbers arrive.
+ */
+export const hoursRows = (p: OverviewPathway, entries: HourItem[] | undefined): OverviewHoursRow[] => {
+    if (!entries || !p.categoryRequiredMinutes) return []
+    const rows: OverviewHoursRow[] = []
+    requiredIds(p.requiredHoursCategories).forEach((categoryId) => {
+        const requiredMinutes = threshold(p.categoryRequiredMinutes![categoryId])
+        if (requiredMinutes === undefined) return
+        let approvedMinutes = 0
+        let pendingMinutes = 0
+        entries.forEach((e) => {
+            if (e.categoryId !== categoryId) return
+            const minutes = Number(e.minutes) || 0
+            if (e.status === "verified") approvedMinutes += minutes
+            else if (e.status === "pending") pendingMinutes += minutes
+        })
+
+        rows.push({
+            categoryId,
+            name: p.categoryNames?.[categoryId] || categoryId,
+            requiredMinutes,
+            approvedMinutes,
+            pendingMinutes,
+        })
+    })
+
+    return rows.sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /**

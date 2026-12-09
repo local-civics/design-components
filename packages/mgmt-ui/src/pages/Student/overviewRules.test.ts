@@ -1,5 +1,5 @@
 import {
-    attentionItems, daysSince, formatPoints, INACTIVE_AFTER_DAYS, lastActivityAt, OverviewPathway, pathwayCategories,
+    attentionItems, daysSince, formatPoints, hoursRows, INACTIVE_AFTER_DAYS, lastActivityAt, OverviewPathway, pathwayCategories,
     pathwayStatus, percentOf, recentActivity,
 } from "./overviewRules";
 import {Item as HourItem} from "../Hours/shared";
@@ -198,6 +198,108 @@ describe("attentionItems", () => {
     it("does not list the pathway total as a missing requirement", () => {
         const items = attentionItems({pathways: [seal({started: true, points: {total: 0, knowledge: 1, participation: 1}})], now, lastActivity: "2026-11-18T12:00:00Z"})
         expect(items).toEqual([])
+    })
+})
+
+describe("hoursRows", () => {
+    // Targets live on the categories; the pathway only says which of them are required to complete it. The
+    // Overview summarizes the required ones only.
+    const optics = (over: Partial<OverviewPathway> = {}): OverviewPathway => ({
+        ...seal(),
+        pathwayId: "optics",
+        categoryNames: {"work-based": "Work-Based Hours", service: "Service Hours"},
+        categoryRequiredMinutes: {"work-based": 190 * 60, service: 20 * 60},
+        requiredHoursCategories: ["work-based"],
+        ...over,
+    })
+
+    const entry = (over: Partial<HourItem> = {}) => hour({categoryId: "work-based", status: "verified", minutes: 60, ...over})
+
+    it("adds up approved and pending hours per required category, matched by category, by name", () => {
+        const rows = hoursRows(optics({requiredHoursCategories: ["work-based", "service"]}), [
+            entry({entryId: "1", minutes: 120}),
+            entry({entryId: "2", minutes: 30}),
+            entry({entryId: "3", status: "pending", minutes: 45}),
+            entry({entryId: "4", categoryId: "service", minutes: 600}),
+        ])
+        expect(rows).toEqual([
+            {categoryId: "service", name: "Service Hours", requiredMinutes: 1200, approvedMinutes: 600, pendingMinutes: 0},
+            {categoryId: "work-based", name: "Work-Based Hours", requiredMinutes: 11400, approvedMinutes: 150, pendingMinutes: 45},
+        ])
+    })
+
+    it("leaves a target the pathway does not require off the Overview, even with hours logged against it", () => {
+        const rows = hoursRows(optics(), [entry({entryId: "1", categoryId: "service", minutes: 600})])
+        expect(rows.map((r) => r.categoryId)).toEqual(["work-based"])
+        expect(rows[0].approvedMinutes).toBe(0)
+    })
+
+    it("shows nothing for a pathway that has hours categories but requires none of them", () => {
+        expect(hoursRows(optics({requiredHoursCategories: []}), [entry({categoryId: "service"})])).toEqual([])
+    })
+
+    it("treats a missing or malformed required list as requiring nothing, never as an error", () => {
+        for (const bad of [undefined, null, "work-based", 5, {"work-based": true}, [5, null, ""]]) {
+            expect(hoursRows(optics({requiredHoursCategories: bad}), [entry()])).toEqual([])
+        }
+    })
+
+    it("a required category that has no hours target shows nothing: there is no amount to measure", () => {
+        const rows = hoursRows(optics({requiredHoursCategories: ["work-based", "ghost"]}), [])
+        expect(rows.map((r) => r.categoryId)).toEqual(["work-based"])
+    })
+
+    it("shows a category listed twice only once", () => {
+        const rows = hoursRows(optics({requiredHoursCategories: ["work-based", "work-based"]}), [entry()])
+        expect(rows.map((r) => [r.categoryId, r.approvedMinutes])).toEqual([["work-based", 60]])
+    })
+
+    it("does not count hours that are not approved or pending, or linked to another category or none", () => {
+        const rows = hoursRows(optics({categoryRequiredMinutes: {"work-based": 600}}), [
+            entry({entryId: "1", status: "invalidated", minutes: 500}),
+            entry({entryId: "2", status: "withdrawn", minutes: 500}),
+            entry({entryId: "3", categoryId: "something-else", minutes: 500}),
+            entry({entryId: "4", categoryId: undefined, minutes: 500}),
+        ])
+        expect(rows).toEqual([{categoryId: "work-based", name: "Work-Based Hours", requiredMinutes: 600, approvedMinutes: 0, pendingMinutes: 0}])
+    })
+
+    it("shows a requirement at zero when the student has logged nothing against it", () => {
+        const rows = hoursRows(optics(), [])
+        expect(rows.map((r) => [r.categoryId, r.approvedMinutes, r.pendingMinutes])).toEqual([["work-based", 0, 0]])
+    })
+
+    it("returns nothing until the student's hours have loaded, so a bar never flashes empty", () => {
+        expect(hoursRows(optics(), undefined)).toEqual([])
+    })
+
+    it("returns nothing for a pathway whose categories have no hours target", () => {
+        expect(hoursRows(optics({categoryRequiredMinutes: undefined}), [entry()])).toEqual([])
+        expect(hoursRows(optics({categoryRequiredMinutes: {}}), [entry()])).toEqual([])
+    })
+
+    it("skips a target that is not a usable positive number, so a bad value is never shown as a goal", () => {
+        const rows = hoursRows(optics({
+            categoryRequiredMinutes: {"work-based": 0, service: "abc", a: null, b: -5, c: {x: 1}, ok: "600"},
+            requiredHoursCategories: ["work-based", "service", "a", "b", "c", "ok"],
+        }), [entry()])
+        expect(rows.map((r) => r.categoryId)).toEqual(["ok"])
+        expect(rows[0].requiredMinutes).toBe(600)
+    })
+
+    it("falls back to the category id when the name is unknown", () => {
+        const rows = hoursRows(optics({categoryNames: {}, categoryRequiredMinutes: {mystery: 60}, requiredHoursCategories: ["mystery"]}), [])
+        expect(rows[0].name).toBe("mystery")
+    })
+
+    it("never changes the pathway's status: unmet required hours do not stop it reading Completed (not built yet)", () => {
+        const done = seal({
+            points: {total: 6, knowledge: 2, participation: 2},
+            categoryRequiredMinutes: {"work-based": 11400},
+            requiredHoursCategories: ["work-based"],
+        })
+        expect(pathwayStatus(done)).toBe("Completed")
+        expect(hoursRows(done, [])[0].approvedMinutes).toBe(0)
     })
 })
 

@@ -108,6 +108,7 @@ Component.args = {
       categoryName: "3a. Performance",
       pathwayId: "arts",
       categoryId: "3a",
+      categoryRequired: true,
       evidenceUrl: "https://cdn.localcivics.io/v1/store/example/recital.mp4",
     },
     {

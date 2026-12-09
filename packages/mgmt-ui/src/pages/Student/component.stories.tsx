@@ -49,7 +49,7 @@ Mock.args = {
             activityDate: "2026-11-02", hostName: "Rose Pantry", activityType: "Community Service", minutes: 150,
             description: "Sorted and packed donations for the weekend food drive.",
             contactPerson: "Pat Lee", contactEmail: "pat@example.org",
-            supports: "Civic Readiness · 2b. Service-Learning Project", pathwayId: "civic-readiness", categoryId: "2b", pathwayTitle: "Civic Readiness", categoryName: "2b. Service-Learning Project",
+            supports: "Civic Readiness · 2b. Service-Learning Project", pathwayId: "civic-readiness", categoryId: "2b", pathwayTitle: "Civic Readiness", categoryName: "2b. Service-Learning Project", categoryRequired: true,
             evidenceUrl: "https://cdn.localcivics.io/v1/store/example/proof.pdf", createdAt: "2026-11-03T14:20:00Z",
         },
         {
@@ -61,7 +61,7 @@ Mock.args = {
             entryId: "e4", revision: 2, userId: "u1", studentName: "Jane Doe", status: "verified",
             activityDate: "2026-10-22", hostName: "Red Cross, Riverside Chapter", activityType: "Training", minutes: 360,
             description: "First aid and CPR certification course.", supports: "Civic Readiness · 2b. Service-Learning Project",
-            pathwayId: "civic-readiness", categoryId: "2b", pathwayTitle: "Civic Readiness", categoryName: "2b. Service-Learning Project", createdAt: "2026-10-23T10:00:00Z",
+            pathwayId: "civic-readiness", categoryId: "2b", pathwayTitle: "Civic Readiness", categoryName: "2b. Service-Learning Project", categoryRequired: true, createdAt: "2026-10-23T10:00:00Z",
         },
         {
             entryId: "e5", revision: 2, userId: "u1", studentName: "Jane Doe", status: "verified",
@@ -297,4 +297,41 @@ export const OverviewLoading: Story<StudentProps> = OverviewTemplate.bind({});
 OverviewLoading.args = {
     ...OverviewOnTrack.args,
     overview: {loading: true, pathways: []},
+};
+
+/**
+ * Required hours (ENG-2282). The Overview shows one bar per hours category the pathway requires: the student's approved
+ * hours (solid) and hours still waiting (lighter), matched by category, with a check once met. Hours categories a
+ * pathway does not require are left off this summary even though they have a target: Optics requires work-based hours,
+ * so only that bar shows (its service-hours target does not); the Seal has a service-hours target but requires
+ * nothing, so its card has no Hours section. All logged hours still appear on the Hours tab.
+ */
+export const OverviewWithHoursRequirements: Story<StudentProps> = OverviewTemplate.bind({});
+OverviewWithHoursRequirements.args = {
+    ...OverviewOnTrack.args,
+    hourEntries: [
+        {entryId: "w1", revision: 1, userId: "u1", studentName: "Aminat Sule", status: "verified" as const, activityDate: "2026-09-10", hostName: "Photonics Lab", activityType: "Internship", minutes: 70 * 60, categoryId: "work-based", categoryRequired: true, pathwayId: "optics", createdAt: daysAgoISO(60)},
+        {entryId: "w2", revision: 1, userId: "u1", studentName: "Aminat Sule", status: "pending" as const, activityDate: "2026-11-05", hostName: "Photonics Lab", activityType: "Internship", minutes: 5 * 60, categoryId: "work-based", categoryRequired: true, pathwayId: "optics", createdAt: daysAgoISO(14)},
+        {entryId: "s1", revision: 1, userId: "u1", studentName: "Aminat Sule", status: "verified" as const, activityDate: "2026-10-01", hostName: "Food Pantry", activityType: "Community Service", minutes: 20 * 60, categoryId: "service", pathwayId: "optics", createdAt: daysAgoISO(45)},
+        {entryId: "c1", revision: 1, userId: "u1", studentName: "Aminat Sule", status: "verified" as const, activityDate: "2026-10-20", hostName: "Town Library", activityType: "Community Service", minutes: 8 * 60, categoryId: "seal-service", pathwayId: "seal", createdAt: daysAgoISO(25)},
+        // Logged against nothing in particular: not counted toward any target.
+        {entryId: "u9", revision: 1, userId: "u1", studentName: "Aminat Sule", status: "verified" as const, activityDate: "2026-10-12", hostName: "Library", activityType: "Volunteering", minutes: 300, createdAt: daysAgoISO(30)},
+    ],
+    overview: {
+        loading: false,
+        pathways: [
+            optics({
+                categoryNames: {total: "College credits", certificates: "Certificates", "work-based": "Work-Based Hours", service: "Service Hours"},
+                categoryRequiredMinutes: {"work-based": 190 * 60, service: 20 * 60},
+                // Only work-based hours are required, so only they are summarized; the service-hours target is not shown.
+                requiredHoursCategories: ["work-based"],
+            }),
+            seal({total: 4, knowledge: 2, participation: 0}, {
+                badgesCompleted: 4,
+                categoryNames: {total: "Total points", knowledge: "Civic Knowledge", participation: "Civic Participation", "seal-service": "Community Service Hours"},
+                categoryRequiredMinutes: {"seal-service": 20 * 60},
+                requiredHoursCategories: [],
+            }),
+        ],
+    },
 };

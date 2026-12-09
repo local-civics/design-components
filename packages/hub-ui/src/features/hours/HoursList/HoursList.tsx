@@ -38,6 +38,8 @@ export type HourItem = {
   /** The two halves of `supports`, so the breakdown can group requirements under their pathway. */
   pathwayTitle?: string;
   categoryName?: string;
+  /** True when the pathway requires hours in this category (ENG-2282): the breakdown counts and marks these. */
+  categoryRequired?: boolean;
   evidenceUrl?: string;
   /** The educator's reason for invalidating. Kept visible after the student edits and resubmits. */
   reviewNote?: string;
