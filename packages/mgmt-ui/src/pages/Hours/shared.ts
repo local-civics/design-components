@@ -32,6 +32,9 @@ export type Item = {
     categoryId?: string
     pathwayTitle?: string
     categoryName?: string
+    // True when the pathway lists this category as an hours requirement for completing it (ENG-2282); the
+    // breakdown counts and marks these. Absent or false for any other category.
+    categoryRequired?: boolean
     evidenceUrl?: string
     // The reason an educator gave when invalidating. Kept after the student edits and resubmits.
     reviewNote?: string

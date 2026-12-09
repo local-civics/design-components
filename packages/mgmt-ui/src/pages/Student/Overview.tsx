@@ -1,9 +1,9 @@
 import * as React from 'react';
 import {IconCheck, IconChevronRight} from "@tabler/icons";
-import {Item as HourItem} from "../Hours/shared";
+import {Item as HourItem, formatMinutes} from "../Hours/shared";
 import {
-    ActivityBadge, ActivityItem, ActivityKind, ActivityLesson, AttentionAction, AttentionItem, OverviewPathway, OverviewStatus,
-    attentionItems, formatPoints, lastActivityAt, pathwayCategories, pathwayStatus, percentOf, recentActivity,
+    ActivityBadge, ActivityItem, ActivityKind, ActivityLesson, AttentionAction, AttentionItem, OverviewHoursRow, OverviewPathway, OverviewStatus,
+    attentionItems, formatPoints, hoursRows, lastActivityAt, pathwayCategories, pathwayStatus, percentOf, recentActivity,
 } from "./overviewRules";
 
 /**
@@ -43,13 +43,57 @@ const shortDate = (value: string) => {
     return isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, {month: "short", day: "numeric"})
 }
 
-const Bar = (props: { percent: number, met?: boolean }) => (
+const Bar = (props: { percent: number, met?: boolean, pendingPercent?: number }) => (
     <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
         <div className={`h-full ${props.met ? "bg-mint-400" : "bg-sky-blue-400"}`} style={{width: `${props.percent}%`}} />
+        {props.pendingPercent ? <div className="h-full bg-gold-400/50" style={{width: `${props.pendingPercent}%`}} /> : null}
     </div>
 )
 
-const PathwayCard = (props: { pathway: OverviewPathway, onViewPathway?: (pathwayId: string) => void }) => {
+/**
+ * HoursTargets. One bar per hours requirement of the pathway: approved hours solid, hours still waiting for approval
+ * lighter. Only required hours are summarized here. Renders nothing for a pathway that requires none (even if it
+ * has optional hours categories), so those look exactly as they did before.
+ */
+const HoursTargets = (props: { rows?: OverviewHoursRow[] }) => {
+    if (!props.rows || props.rows.length === 0) return null
+    return (
+        <div className="mt-5 border-t border-slate-100 pt-4">
+            <div className={LABEL_CLASS}>Hours</div>
+            <div className="mt-3 flex flex-col gap-3.5">
+                {props.rows.map((r) => {
+                    const met = r.approvedMinutes >= r.requiredMinutes
+                    return (
+                        <div key={r.categoryId}>
+                            <div className="flex items-baseline justify-between gap-3">
+                                <div className="flex min-w-0 items-center gap-2">
+                                    <div className="truncate text-xs font-bold text-dark-blue-400">{r.name}</div>
+                                    <span className="shrink-0 rounded-full bg-dark-blue-400/10 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-dark-blue-400">
+                                        Required
+                                    </span>
+                                </div>
+                                <div className="shrink-0 text-xs font-bold text-slate-500">
+                                    {formatMinutes(r.approvedMinutes)} of {formatMinutes(r.requiredMinutes)}
+                                    {met && <IconCheck size={13} stroke={3} className="ml-1 inline text-mint-400" />}
+                                </div>
+                            </div>
+                            <div className="mt-1.5">
+                                <Bar
+                                    percent={percentOf(r.approvedMinutes, r.requiredMinutes)}
+                                    pendingPercent={Math.min(percentOf(r.pendingMinutes, r.requiredMinutes), 100 - percentOf(r.approvedMinutes, r.requiredMinutes))}
+                                    met={met}
+                                />
+                            </div>
+                            {r.pendingMinutes > 0 && <div className="mt-1 text-[11px] text-slate-500">{formatMinutes(r.pendingMinutes)} waiting for approval</div>}
+                        </div>
+                    )
+                })}
+            </div>
+        </div>
+    )
+}
+
+const PathwayCard = (props: { pathway: OverviewPathway, hours?: HourItem[], onViewPathway?: (pathwayId: string) => void }) => {
     const p = props.pathway
     const status = pathwayStatus(p)
     const rows = pathwayCategories(p)
@@ -81,6 +125,8 @@ const PathwayCard = (props: { pathway: OverviewPathway, onViewPathway?: (pathway
                     ))}
                 </div>
             )}
+
+            <HoursTargets rows={hoursRows(p, props.hours)} />
 
             {props.onViewPathway && (
                 <button
@@ -177,7 +223,7 @@ export const Overview = (props: OverviewProps) => {
                         No pathway activity yet. A pathway appears here once the student starts one of its badges or lessons.
                     </div>
                 ) : (
-                    props.pathways.map((p) => <PathwayCard key={p.pathwayId} pathway={p} onViewPathway={props.onViewPathway} />)
+                    props.pathways.map((p) => <PathwayCard key={p.pathwayId} pathway={p} hours={props.hours} onViewPathway={props.onViewPathway} />)
                 )}
             </div>
 

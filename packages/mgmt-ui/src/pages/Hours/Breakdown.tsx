@@ -10,6 +10,8 @@ export type BreakdownRow = {
     label: string
     approved: number
     pending: number
+    // For a category under a pathway: the pathway requires hours in it (ENG-2282).
+    required?: boolean
 }
 
 /**
@@ -22,7 +24,7 @@ const NO_REQUIREMENT = "none"
 const byWeight = (a: BreakdownRow, b: BreakdownRow) =>
     (b.approved - a.approved) || (b.pending - a.pending) || a.label.localeCompare(b.label)
 
-// Biggest first, but a catch-all ("no specific requirement") always last.
+// Biggest first, but a catch-all ("no specific category") always last.
 const byWeightCatchAllLast = (a: BreakdownRow, b: BreakdownRow) => {
     if (a.key === NO_REQUIREMENT || b.key === NO_REQUIREMENT) {
         return a.key === NO_REQUIREMENT ? 1 : -1
@@ -67,7 +69,7 @@ export const summarize = (items: Item[]) => {
         // Older callers pass only the joined "Pathway · Requirement" text.
         const parts = (item.supports || "").split(" · ")
         const pathwayLabel = item.pathwayTitle || parts[0] || "Pathway"
-        const requirementLabel = item.categoryName || parts.slice(1).join(" · ") || "Requirement"
+        const requirementLabel = item.categoryName || parts.slice(1).join(" · ") || "Category"
 
         const pathway = pathways[item.pathwayId] || (pathways[item.pathwayId] = {
             key: item.pathwayId,
@@ -83,12 +85,15 @@ export const summarize = (items: Item[]) => {
             pathway.pending += item.minutes
         }
 
-        add(
+        const category = add(
             pathway.byRequirement,
             item.categoryId || NO_REQUIREMENT,
-            item.categoryId ? requirementLabel : "No specific requirement",
+            item.categoryId ? requirementLabel : "No specific category",
             item
         )
+        if (item.categoryId && item.categoryRequired) {
+            category.required = true
+        }
     })
 
     const byPathway: PathwayRow[] = Object.keys(pathways).map((k) => {
@@ -127,11 +132,18 @@ const Bar = (props: {row: BreakdownRow, max: number, thin?: boolean}) => (
 const Row = (props: {row: BreakdownRow, max: number, small?: boolean}) => (
     <div>
         <div className="flex items-baseline justify-between gap-3">
-            <span
-                title={props.row.label}
-                className={`min-w-0 truncate font-bold ${props.small ? "text-[11px] text-slate-600" : "text-xs text-dark-blue-400"}`}
-            >
-                {props.row.label}
+            <span className="flex min-w-0 items-center gap-1.5">
+                <span
+                    title={props.row.label}
+                    className={`min-w-0 truncate font-bold ${props.small ? "text-[11px] text-slate-600" : "text-xs text-dark-blue-400"}`}
+                >
+                    {props.row.label}
+                </span>
+                {props.row.required && (
+                    <span className="shrink-0 rounded-full bg-dark-blue-400/10 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-dark-blue-400">
+                        Required
+                    </span>
+                )}
             </span>
             <Metrics row={props.row} />
         </div>
@@ -146,13 +158,14 @@ const Section = (props: {title: string, children: React.ReactNode}) => (
     </div>
 )
 
-// One pathway: its total and bar, opening to the requirements its hours were linked to.
+// One pathway: its total and bar, opening to the categories its hours were linked to. The summary counts only the
+// categories the pathway requires; with none, it shows no text and the caret alone says the row opens.
 const PathwayGroup = (props: {row: PathwayRow, max: number}) => {
     const [open, setOpen] = React.useState(false)
     const {row} = props
-    // Hours linked to a pathway but not to a requirement have nothing to open into.
+    // Hours linked to a pathway but not to a category have nothing to open into.
     const expandable = row.requirements.some((r) => r.key !== NO_REQUIREMENT)
-    const count = row.requirements.filter((r) => r.key !== NO_REQUIREMENT).length
+    const count = row.requirements.filter((r) => r.required).length
     const childMax = total(row) || 1
 
     if (!expandable) {
@@ -168,9 +181,11 @@ const PathwayGroup = (props: {row: PathwayRow, max: number}) => {
                             ? <IconChevronDown size={13} stroke={2} className="shrink-0 self-center text-slate-400" />
                             : <IconChevronRight size={13} stroke={2} className="shrink-0 self-center text-slate-400" />}
                         <span title={row.label} className="truncate">{row.label}</span>
-                        <span className="shrink-0 text-[10px] font-semibold text-slate-400">
-                            {count} requirement{count === 1 ? "" : "s"}
-                        </span>
+                        {count > 0 && (
+                            <span className="shrink-0 text-[10px] font-semibold text-slate-400">
+                                {count} requirement{count === 1 ? "" : "s"}
+                            </span>
+                        )}
                     </span>
                     <Metrics row={row} />
                 </div>
@@ -188,8 +203,8 @@ const PathwayGroup = (props: {row: PathwayRow, max: number}) => {
 }
 
 /**
- * Breakdown. A student's approved and pending hours by type and by pathway (each pathway opens to its
- * requirements). Shows nothing until there is something to total.
+ * Breakdown. A student's approved and pending hours by type and by pathway (each pathway opens to the
+ * categories its hours were linked to, with the ones the pathway requires marked). Shows nothing until there is something to total.
  * @param props
  * @constructor
  */
