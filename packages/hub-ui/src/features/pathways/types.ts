@@ -48,10 +48,3 @@ export type PathwayCardProps = {
   schoolName?: string;
   gradeLevel?: string;
 };
-
-// Helper for the sub-components to avoid passing everything manually
-export interface SharedPathwayProps extends PathwayCardProps {
-  mappedTargets: Record<string, number>;
-  mappedPoints: Record<string, number>;
-  today: string;
-}
