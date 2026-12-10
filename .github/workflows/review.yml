@@ -25,3 +25,5 @@ jobs:
         run: npm install
       - name: Build
         run: npm run build --workspaces
+      - name: Test
+        run: npm test --workspaces

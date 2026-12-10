@@ -1,7 +1,7 @@
 import * as React from "react";
 import { IconLayoutGrid, IconList, IconSearch } from "@tabler/icons";
 import { BadgeEmblem } from "../BadgeEmblem/BadgeEmblem";
-import { BadgeProps } from "../Badge/Badge";
+import { BadgeProps } from "../types";
 import { Tab } from "../../../components/Board";
 import { SortableHeader } from "../../../components/SortableHeader";
 import { Pill, PillAccent } from "../../home-dashboard/Pill/Pill";
