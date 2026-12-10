@@ -14,11 +14,15 @@ import * as papa from 'papaparse'
 import {StatsGroup} from "../../components/data/StatsGroup/StatsGroup";
 import {PageHeader} from "../../components/navigation/PageHeader/PageHeader";
 import {Table, Item} from "./Table";
+import {buildReport, isEmail, isOnRoster, ParsedFile, readRoster, RosterUploadResult} from "./roster";
+import {Upload, UploadWindow} from "./UploadWindow";
 
 /**
  * MemberItem
  */
 export type MemberItem = Item
+
+export type {RosterRow, RosterUploadResult} from "./roster"
 
 /**
  * ClassProps
@@ -33,7 +37,11 @@ export type ClassProps = {
     numberOfLessonsCompleted: number
 
     onBackClick: () => void;
-    onCreateMembers: (members: MemberItem[]) => void;
+    /**
+     * Adds people to the class. For a file upload `onProgress` is passed too: the page then shows the progress
+     * and, from the returned result, what happened. Without it (the manual form), the app reports the outcome.
+     */
+    onCreateMembers: (members: MemberItem[], onProgress?: (done: number, total: number) => void) => void | Promise<RosterUploadResult | void>;
     onDeleteMember: (student: MemberItem) => void;
     onChangeUserRole: (user: MemberItem, role: string | null) => void;
     onCopyLinkClick: () => void;
@@ -43,13 +51,32 @@ export type ClassProps = {
 
 /**
  * Class. Chrome (header, actions, stat bar, table) is restyled to match the redesigned educator
- * sidebar/shell; the Add Students drawer (CSV bulk upload + manual entry) and its underlying
- * `onCreateMembers`/Dropzone/form logic are unchanged from before this round.
+ * sidebar/shell. Students are added from a drawer (CSV bulk upload or manual entry); a file upload
+ * shows its progress and results in UploadWindow.
  * @param props
  * @constructor
  */
 export const Class = (props: ClassProps) => {
     const [opened, setOpened] = useState(false);
+    const [upload, setUpload] = useState<Upload | null>(null);
+
+    const uploadFiles = async (files: ParsedFile<MemberItem>[]) => {
+        const {toAdd, skipped, fileError} = readRoster(files, props.members)
+        if (!toAdd.length) {
+            setUpload({status: "finished", report: buildReport(skipped, undefined, fileError)})
+            return
+        }
+
+        setUpload({status: "uploading", done: 0, total: toAdd.length})
+        try {
+            const result = await props.onCreateMembers(toAdd, (done, total) => setUpload({status: "uploading", done, total})) as RosterUploadResult | undefined
+            // an app that returns nothing reports the outcome itself
+            setUpload(result ? {status: "finished", report: buildReport(skipped, result)} : null)
+        } catch (e) {
+            setUpload({status: "error"})
+        }
+    }
+
     return (
         <>
             <Drawer
@@ -59,8 +86,10 @@ export const Class = (props: ClassProps) => {
                 padding="xl"
                 size="xl"
             >
-                <DropzoneButton {...props} close={() => setOpened(false)} />
+                <DropzoneButton {...props} close={() => setOpened(false)} onFiles={uploadFiles} />
             </Drawer>
+
+            <UploadWindow upload={upload} onClose={() => setUpload(null)} />
 
             <div className="flex flex-col gap-5 px-4 py-8">
                 <PageHeader
@@ -128,7 +157,19 @@ export const Class = (props: ClassProps) => {
     )
 }
 
-const DropzoneButton = (props: ClassProps & {close: () => void}) => {
+const readFile = (file: File) => new Promise<ParseResult<MemberItem>>((resolve, reject) => {
+    papa.parse<MemberItem, File>(file, {
+        header: true,
+        dynamicTyping: true,
+        // empty rows are ignored by readRoster, so that row numbers still match the file
+        skipEmptyLines: false,
+        worker: true,
+        complete: resolve,
+        error: reject,
+    })
+})
+
+const DropzoneButton = (props: ClassProps & {close: () => void, onFiles: (files: ParsedFile<MemberItem>[]) => void}) => {
     const form = useForm({
         initialValues: {
             classId: '',
@@ -148,39 +189,33 @@ const DropzoneButton = (props: ClassProps & {close: () => void}) => {
         },
 
         validate: {
-            email: (value) => /^\S+@\S+$/.test(value) && props.members.filter(u => u.email === value).length === 0 ? null : 'Invalid email',
+            email: (value) => {
+                if (!isEmail(value)) {
+                    return 'Invalid email'
+                }
+                return isOnRoster(value, props.members) ? 'Already in this class' : null
+            },
         },
     });
     const openRef = React.useRef<() => void>(null);
     const [loading, setLoading] = React.useState(false)
-    const onDrop = React.useCallback((acceptedFiles: File[]) => {
+    const onDrop = (acceptedFiles: File[]) => {
         setLoading(true)
-        acceptedFiles.forEach((file) => {
-            papa.parse(file, {
-                download: true,
-                header: true,
-                dynamicTyping: true,
-                skipEmptyLines: true,
-                worker: true,
-                complete: function(results: ParseResult<MemberItem>) {
-                    const data = results.data
-                        .filter(v => /^\S+@\S+$/.test(v.email) && props.members.filter(u => u.email === v.email).length === 0)
-                    if (data.length > 0) {
-                        props.onCreateMembers && props.onCreateMembers(data)
-                    } else {
-                        showNotification({
-                            title: 'No new members found.',
-                            message: "Every row in that file was either invalid or already on this class's roster.",
-                            autoClose: 5000,
-                        })
-                    }
-                    setLoading(false)
-                    props.close()
-                }
+        Promise.all(acceptedFiles.map(readFile))
+            .then((files) => {
+                setLoading(false)
+                props.close()
+                props.onFiles(files)
             })
-        })
-
-    }, [])
+            .catch(() => {
+                setLoading(false)
+                showNotification({
+                    title: 'Unable to read that file.',
+                    message: "Please check it and try again.",
+                    autoClose: false,
+                })
+            })
+    }
 
     return (
         <div className="flex flex-col gap-4">
